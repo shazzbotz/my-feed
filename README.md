@@ -26,8 +26,15 @@ Newest first. No algorithm, no recommendations, no accounts, no server.
 
 It then rebuilds daily and whenever you change `feeds.json`. To change the time, edit the `cron` line in `.github/workflows/refresh.yml` (it is in UTC).
 
+### Reading the page
+- **Newest from each source** sits at the top: the newest item you haven't seen or ignored from *every* source, so a channel that posts rarely is never crowded out by one that posts daily.
+- Opening or playing an item marks it seen (it fades; tick *hide watched/read* to remove it). The **x** on a card ignores it for good; tick *show ignored* to review or restore (the arrow button) ignored items. A source you've fully caught up on is listed under "Caught up".
+- Seen and ignored state is stored in your browser only, so it is per device.
+- Each article has a **copy link** action, handy for pasting into tools such as a language-learning app's importer.
+
 ### Tips
-- `maxPerSource` and `maxAgeDays` in `feeds.json` control how much history appears.
+- `maxPerSource`, `maxAgeDays` and `minPerSource` in `feeds.json` control how much history appears. Every source always keeps its newest `minPerSource` items even if they are older than `maxAgeDays`.
+- Non-English feeds (Korean, Japanese, etc.) work; the build honours each feed's own text encoding.
 - If a YouTube handle won't resolve, put the channel's ID in the entry instead: `"channelId": "UC..."`.
 - If a source can't be fetched, the page shows a small notice and carries on with the rest.
 

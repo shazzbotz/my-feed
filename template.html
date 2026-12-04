@@ -35,6 +35,14 @@
   .articles .card { padding:12px 14px; }
   .empty { color:var(--mute); padding:40px 0; text-align:center; }
   .err { background:#7a2e2e22; border:1px solid #7a2e2e66; padding:8px 12px; border-radius:8px; font-size:.85rem; margin:8px 0; }
+  .card { position:relative; }
+  .card.art { padding:12px 14px; }
+  .card.art .title { padding-right:26px; }
+  .card.ign { opacity:.3; }
+  .meta a { color:inherit; }
+  .x { position:absolute; top:6px; right:6px; width:24px; height:24px; line-height:1; border-radius:50%; border:0; cursor:pointer; background:#000a; color:#fff; font-size:15px; padding:0; z-index:2; }
+  .card.art .x { top:8px; right:8px; background:var(--line); color:var(--ink); }
+  .x:hover { background:#b3402f; color:#fff; }
   .editor h2 { margin-top:22px; }
   .erow { display:grid; grid-template-columns:1.2fr 1fr 110px 2fr auto; gap:8px; margin-bottom:10px; align-items:center; }
   .erow input, .erow select, .eset input, #out { font:inherit; font-size:.9rem; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); width:100%; min-width:0; }
@@ -78,7 +86,11 @@ const seenKey = 'feed-seen-v1';
 let seen;
 try { seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]')); } catch (e) { seen = new Set(); }
 const save = () => { try { localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch (e) {} };
-let group = 'All', hideSeen = false, view = 'feed';
+const ignKey = 'feed-ignored-v1';
+let ignored;
+try { ignored = new Set(JSON.parse(localStorage.getItem(ignKey) || '[]')); } catch (e) { ignored = new Set(); }
+const saveIgn = () => { try { localStorage.setItem(ignKey, JSON.stringify([...ignored])); } catch (e) {} };
+let group = 'All', hideSeen = false, showIgnored = false, view = 'feed';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
@@ -92,14 +104,17 @@ function ago(iso) {
 function mark(id) { seen.add(id); save(); render(); }
 
 function card(it) {
-  const s = seen.has(it.id) ? ' seen' : '';
+  const s = (seen.has(it.id) ? ' seen' : '') + (ignored.has(it.id) ? ' ign' : '');
+  const x = ignored.has(it.id)
+    ? `<button class="x" data-ignore="${esc(it.id)}" title="Restore" aria-label="Restore">&#8634;</button>`
+    : `<button class="x" data-ignore="${esc(it.id)}" title="Ignore: hide this" aria-label="Ignore">&times;</button>`;
   if (it.kind === 'video') {
-    return `<div class="card${s}"><button class="thumb" style="background:center/cover url('${esc(it.thumb)}')" data-play="${esc(it.id)}" aria-label="Play ${esc(it.title)}"></button>
+    return `<div class="card${s}">${x}<button class="thumb" style="background:center/cover url('${esc(it.thumb)}')" data-play="${esc(it.id)}" aria-label="Play ${esc(it.title)}"></button>
       <div class="body"><p class="title"><a href="#" data-play="${esc(it.id)}">${esc(it.title)}</a></p>
       <div class="meta">${esc(it.source)} &middot; ${ago(it.date)}</div></div></div>`;
   }
-  return `<div class="card${s}"><p class="title"><a href="${esc(safeUrl(it.link))}" target="_blank" rel="noopener noreferrer" data-read="${esc(it.id)}">${esc(it.title)}</a></p>
-    <div class="meta">${esc(it.source)} &middot; ${ago(it.date)}</div>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`;
+  return `<div class="card art${s}">${x}<p class="title"><a href="${esc(safeUrl(it.link))}" target="_blank" rel="noopener noreferrer" data-read="${esc(it.id)}">${esc(it.title)}</a></p>
+    <div class="meta">${esc(it.source)} &middot; ${ago(it.date)} &middot; <a href="#" data-copy-link="${esc(safeUrl(it.link))}">copy link</a></div>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`;
 }
 
 function render() {
@@ -107,13 +122,27 @@ function render() {
   const groups = ['All', ...new Set(ITEMS.map(i => i.group))];
   document.getElementById('bar').innerHTML =
     groups.map(g => `<button class="${g === group ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('') +
-    `<span class="sp"></span><label><input type="checkbox" id="hs" ${hideSeen ? 'checked' : ''}> hide watched/read</label><button data-view="edit">Edit sources</button>`;
-  const list = ITEMS.filter(i => (group === 'All' || i.group === group) && !(hideSeen && seen.has(i.id)));
-  const vids = list.filter(i => i.kind === 'video'), arts = list.filter(i => i.kind === 'article');
+    `<span class="sp"></span><label><input type="checkbox" id="hs" ${hideSeen ? 'checked' : ''}> hide watched/read</label><label><input type="checkbox" id="si" ${showIgnored ? 'checked' : ''}> show ignored (${ITEMS.filter(i => ignored.has(i.id)).length})</label><button data-view="edit">Edit sources</button>`;
+  const inGroup = ITEMS.filter(i => group === 'All' || i.group === group);
+  // Front section: the newest item you haven't seen or ignored, from EVERY source, so slow sources never get crowded out.
+  const names = [...new Set([...(CONFIG.sources || []).map(s => s.name), ...ITEMS.map(i => i.source)])];
+  const strip = [], caught = [];
+  for (const n of names) {
+    const mine = inGroup.filter(i => i.source === n);
+    if (!mine.length) continue;
+    const first = mine.find(i => !seen.has(i.id) && !ignored.has(i.id));
+    if (first) strip.push(first); else caught.push(n);
+  }
+  const stripIds = new Set(strip.map(i => i.id));
+  const rest = inGroup.filter(i => !stripIds.has(i.id) && (showIgnored || !ignored.has(i.id)) && !(hideSeen && seen.has(i.id)));
+  const vids = rest.filter(i => i.kind === 'video'), arts = rest.filter(i => i.kind === 'article');
+  const more = strip.length ? 'More ' : '';
   let html = ERRORS.map(e => `<div class="err">Couldn't load ${esc(e)}</div>`).join('');
-  if (vids.length) html += `<h2>Videos</h2><div class="grid">${vids.map(card).join('')}</div>`;
-  if (arts.length) html += `<h2>Reading</h2><div class="articles">${arts.map(card).join('')}</div>`;
-  if (!vids.length && !arts.length) html += `<div class="empty">Nothing new. That's fine. Go do something else.</div>`;
+  if (strip.length) html += `<h2>Newest from each source</h2><div class="grid">${strip.map(card).join('')}</div>`;
+  if (caught.length) html += `<div class="meta" style="margin-top:12px">Caught up: ${caught.map(esc).join(', ')}</div>`;
+  if (vids.length) html += `<h2>${more}${more ? 'videos' : 'Videos'}</h2><div class="grid">${vids.map(card).join('')}</div>`;
+  if (arts.length) html += `<h2>${more}${more ? 'reading' : 'Reading'}</h2><div class="articles">${arts.map(card).join('')}</div>`;
+  if (!strip.length && !vids.length && !arts.length) html += `<div class="empty">Nothing new. That's fine. Go do something else.</div>`;
   document.getElementById('main').innerHTML = html;
 }
 
@@ -122,7 +151,7 @@ const draftKey = 'feed-draft-v1', CFG_BASE = JSON.stringify(CONFIG);
 let draft = null;
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(draftKey) || 'null'); if (d && d.base === CFG_BASE) return d.data; } catch (e) {}
-  return { maxPerSource: CONFIG.maxPerSource || 8, maxAgeDays: CONFIG.maxAgeDays || 30,
+  return { maxPerSource: CONFIG.maxPerSource || 8, maxAgeDays: CONFIG.maxAgeDays || 30, minPerSource: CONFIG.minPerSource == null ? 2 : CONFIG.minPerSource,
     rows: (CONFIG.sources || []).map(s => ({ name: s.name || '', group: s.group || '', type: s.type || 'rss', target: s.handle || s.channelId || s.url || '' })) };
 }
 function saveDraft() { try { localStorage.setItem(draftKey, JSON.stringify({ base: CFG_BASE, data: draft })); } catch (e) {} }
@@ -149,7 +178,8 @@ function problem(r) {
 function buildJson() {
   const n = v => Math.max(1, parseInt(v, 10) || 1);
   const src = draft.rows.map(toSource).map(s => '    ' + JSON.stringify(s).replace(/":/g, '": ').replace(/,"/g, ', "').replace(/^\{/, '{ ').replace(/\}$/, ' }'));
-  return `{\n  "maxPerSource": ${n(draft.maxPerSource)},\n  "maxAgeDays": ${n(draft.maxAgeDays)},\n  "sources": [\n${src.join(',\n')}\n  ]\n}\n`;
+  const minN = Math.max(0, parseInt(draft.minPerSource, 10) || 0);
+  return `{\n  "maxPerSource": ${n(draft.maxPerSource)},\n  "maxAgeDays": ${n(draft.maxAgeDays)},\n  "minPerSource": ${minN},\n  "sources": [\n${src.join(',\n')}\n  ]\n}\n`;
 }
 function ghEditUrl() {
   const m = location.hostname.match(/^(.+)\.github\.io$/), repo = location.pathname.split('/')[1];
@@ -178,7 +208,7 @@ function renderEditor() {
     <datalist id="groups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
     ${rows || '<div class="empty">No sources yet. Add one below.</div>'}
     <div class="ebtns"><button data-add="youtube">+ YouTube channel</button><button data-add="rss">+ RSS feed</button></div>
-    <div class="eset"><label>Items per source <input type="number" min="1" data-s="maxPerSource" value="${esc(draft.maxPerSource)}"></label><label>Show last <input type="number" min="1" data-s="maxAgeDays" value="${esc(draft.maxAgeDays)}"> days</label></div>
+    <div class="eset"><label>Items per source <input type="number" min="1" data-s="maxPerSource" value="${esc(draft.maxPerSource)}"></label><label>Show last <input type="number" min="1" data-s="maxAgeDays" value="${esc(draft.maxAgeDays)}"> days</label><label title="Each source always keeps at least this many items, even if older than the day limit">Always keep newest <input type="number" min="0" data-s="minPerSource" value="${esc(draft.minPerSource)}"> per source</label></div>
     <h2>Save your changes</h2>
     <ol class="steps"><li>Copy the settings below.</li><li>${gh ? 'Open feeds.json on GitHub, select everything, paste, and commit.' : 'Paste them over the contents of feeds.json in your repo and commit.'}</li><li>Your page rebuilds in about a minute. Reload it to see the new sources.</li></ol>
     <div class="ebtns"><button class="primary" id="copy" data-copy>Copy settings</button>${gh ? `<a href="${esc(gh)}" target="_blank" rel="noopener noreferrer">Open feeds.json on GitHub &#8599;</a>` : ''}<button data-dl>Download feeds.json</button><button data-reset>Discard my edits</button></div>
@@ -220,12 +250,19 @@ function play(id) {
 function closePlayer() { modal.classList.remove('open'); frame.src = 'about:blank'; }
 
 document.addEventListener('click', e => {
+  const ig = e.target.closest('[data-ignore]');
+  if (ig) { const id = ig.dataset.ignore; if (ignored.has(id)) ignored.delete(id); else ignored.add(id); saveIgn(); render(); return; }
+  const cl = e.target.closest('[data-copy-link]');
+  if (cl) { e.preventDefault(); const u = cl.dataset.copyLink; if (navigator.clipboard) navigator.clipboard.writeText(u).catch(() => {}); cl.textContent = 'copied'; return; }
   const p = e.target.closest('[data-play]'); if (p) { e.preventDefault(); play(p.dataset.play); return; }
   const r = e.target.closest('[data-read]'); if (r) { seen.add(r.dataset.read); save(); setTimeout(render, 0); return; }
   const g = e.target.closest('[data-g]'); if (g) { group = g.dataset.g; render(); return; }
   if (e.target === modal || e.target.id === 'done') closePlayer();
 });
-document.addEventListener('change', e => { if (e.target.id === 'hs') { hideSeen = e.target.checked; render(); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'hs') { hideSeen = e.target.checked; render(); }
+  if (e.target.id === 'si') { showIgnored = e.target.checked; render(); }
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePlayer(); });
 render();
 </script>
