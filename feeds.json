@@ -5,6 +5,6 @@
   "sources": [
     { "name": "Just Have a Think", "group": "Climate & Future", "type": "youtube", "handle": "@JustHaveaThink" },
     { "name": "Climate Town", "group": "Climate & Future", "type": "youtube", "handle": "@ClimateTown" },
-    { "name": "Jintoure Soccer", "group": "Korean", "type": "youtube", "handle": "@jintoure_soccer", "hideShorts": true }
+    { "name": "Jintoure Soccer", "group": "Korean", "type": "youtube", "handle": "@jintoure_soccer" }
   ]
 }

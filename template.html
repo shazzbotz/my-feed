@@ -321,10 +321,10 @@ function loadDraft() {
   return { maxPerSource: CONFIG.maxPerSource || 8, maxAgeDays: CONFIG.maxAgeDays || 30, minPerSource: CONFIG.minPerSource == null ? 2 : CONFIG.minPerSource,
     hideShorts: !!CONFIG.hideShorts, block: arr(CONFIG.block).join(', '),
     rows: arr(CONFIG.sources).map(s => ({ name: s.name || '', group: s.group || '', type: s.type || 'rss', target: s.handle || s.channelId || s.url || '',
-      hideShorts: !!s.hideShorts, keep: arr(s.keep).join(', '), block: arr(s.block).join(', '), open: false })) };
+      shorts: s.hideShorts === true ? 'hide' : s.hideShorts === false ? 'allow' : '', keep: arr(s.keep).join(', '), block: arr(s.block).join(', '), open: false })) };
 }
 const saveDraft = () => store.set(draftKey, { base: CFG_BASE, data: draft });
-const hasRules = r => !!(r.hideShorts || csvList(r.keep).length || csvList(r.block).length);
+const hasRules = r => !!(r.shorts || csvList(r.keep).length || csvList(r.block).length);
 function toSource(r) {
   const o = { name: r.name.trim(), group: (r.group || '').trim() || 'General', type: r.type }, t = r.target.trim();
   if (r.type === 'rss') o.url = t;
@@ -336,7 +336,8 @@ function toSource(r) {
     else if (/^@[\w.\-]+$/.test(t)) o.handle = t;
     else if (/^[\w.\-]+$/.test(t)) o.handle = '@' + t;
     else o.url = t;
-    if (r.hideShorts) o.hideShorts = true;
+    if (r.shorts === 'hide') o.hideShorts = true;
+    else if (r.shorts === 'allow') o.hideShorts = false;   // keeps Shorts even when "hide everywhere" is on
   }
   const k = csvList(r.keep), b = csvList(r.block);
   if (k.length) o.keep = k;
@@ -380,7 +381,7 @@ function renderEditor() {
     <input type="text" data-i="${i}" data-f="target" value="${esc(r.target)}" placeholder="${r.type === 'youtube' ? '@handle or channel link' : 'https://example.com/feed.xml'}" aria-label="Handle or URL">
     <span class="eact"><button class="${hasRules(r) ? 'on' : ''}" data-rules="${i}" title="Rules for this source">&#9881;</button><button data-mv="${i}" data-d="-1" title="Move up">&uarr;</button><button data-mv="${i}" data-d="1" title="Move down">&darr;</button><button data-del="${i}" title="Remove">&times;</button></span>
     ${r.open ? `<div class="erules">
-      ${r.type === 'youtube' ? `<label><input type="checkbox" data-i="${i}" data-f="hideShorts" ${r.hideShorts ? 'checked' : ''}> Hide Shorts</label>` : ''}
+      ${r.type === 'youtube' ? `<label>Shorts <select data-i="${i}" data-f="shorts"><option value=""${!r.shorts ? ' selected' : ''}>follow the default</option><option value="hide"${r.shorts === 'hide' ? ' selected' : ''}>hide</option><option value="allow"${r.shorts === 'allow' ? ' selected' : ''}>allow</option></select></label>` : ''}
       <label>Only keep items containing <input type="text" data-i="${i}" data-f="keep" value="${esc(r.keep)}" placeholder="word, another word"></label>
       <label>Block items containing <input type="text" data-i="${i}" data-f="block" value="${esc(r.block)}" placeholder="word, /regex/"></label></div>` : ''}
     <div class="ewarn" id="warn${i}"></div></div>`).join('');
@@ -440,7 +441,7 @@ function importFound(found) {
   const have = new Set();
   draft.rows.forEach(r => { const s = toSource(r), k = (s.handle || s.channelId || s.url || '').toLowerCase(); have.add(k); if (idOf[k]) have.add(idOf[k]); });
   let added = 0, skipped = 0;
-  found.forEach(f => { const k = f.target.toLowerCase(); if (have.has(k)) { skipped++; return; } have.add(k); draft.rows.push({ ...f, hideShorts: false, keep: '', block: '', open: false }); added++; });
+  found.forEach(f => { const k = f.target.toLowerCase(); if (have.has(k)) { skipped++; return; } have.add(k); draft.rows.push({ ...f, shorts: '', keep: '', block: '', open: false }); added++; });
   renderEditor();
   document.getElementById('emsg').textContent = found.length ? `Added ${added}${skipped ? `, skipped ${skipped} already in your list` : ''}.` : 'No channels or feeds were found in that file.';
 }
@@ -491,7 +492,7 @@ window.addEventListener('message', e => {
 document.addEventListener('input', e => {
   const t = e.target; if (view !== 'edit' || !draft) return;
   const v = t.type === 'checkbox' ? t.checked : t.value;
-  if (t.dataset.f && t.dataset.f !== 'type') { draft.rows[+t.dataset.i][t.dataset.f] = v; if (t.dataset.f === 'hideShorts') renderEditor(); else updateOut(); }
+  if (t.dataset.f && t.dataset.f !== 'type') { draft.rows[+t.dataset.i][t.dataset.f] = v; updateOut(); }
   else if (t.dataset.s) { draft[t.dataset.s] = v; updateOut(); }
 });
 document.addEventListener('change', e => {
@@ -536,7 +537,7 @@ document.addEventListener('click', e => {
   }
   if (t === modal || t.id === 'done') { closePlayer(); return; }
   if (view !== 'edit' || !draft) return;
-  if (d.add) { draft.rows.push({ name: '', group: draft.rows.length ? draft.rows[draft.rows.length - 1].group : '', type: d.add, target: '', hideShorts: false, keep: '', block: '', open: false }); renderEditor(); }
+  if (d.add) { draft.rows.push({ name: '', group: draft.rows.length ? draft.rows[draft.rows.length - 1].group : '', type: d.add, target: '', shorts: '', keep: '', block: '', open: false }); renderEditor(); }
   else if (d.del !== undefined) { draft.rows.splice(+d.del, 1); renderEditor(); }
   else if (d.rules !== undefined) { draft.rows[+d.rules].open = !draft.rows[+d.rules].open; renderEditor(); }
   else if (d.mv !== undefined) { const i = +d.mv, j = i + +d.d; if (j >= 0 && j < draft.rows.length) { [draft.rows[i], draft.rows[j]] = [draft.rows[j], draft.rows[i]]; renderEditor(); } }

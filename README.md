@@ -42,7 +42,7 @@ This is self-discipline, not a lock: it runs in the page, so you can end it or r
 
 ### Filter rules
 Open **Edit sources**, then the gear on a source (or the settings below the list):
-- **Hide Shorts** per source or everywhere. When the build can ask YouTube directly it is exact. On GitHub's servers YouTube refuses that question, so Shorts are caught by a `#shorts` tag in the title, or by a length of a minute or less once your browser has measured it. A Short of one to three minutes without the tag can slip through.
+- **Shorts**: hide them everywhere, then set individual channels to **allow** (for a channel that only posts Shorts, say) or the reverse. Each source can follow the default, hide, or allow. When the build can ask YouTube directly it is exact. On GitHub's servers YouTube refuses that question, so Shorts are caught by a `#shorts` tag in the title, or by a length of a minute or less once your browser has measured it. A Short of one to three minutes without the tag can slip through.
 - **Only keep** items containing certain words, or **block** items containing words. Words match titles (and summaries for articles) ignoring case, and `/regex/` works too.
 - Sources that go quiet, return nothing, or lose everything to your rules show a notice at the top of the page.
 
