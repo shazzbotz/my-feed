@@ -102,7 +102,8 @@ $errJson = $errJson.Replace('</', '<\/')
 $stamp  = (Get-Date).ToString('dddd, MMMM d, h:mm tt')
 
 $template = Get-Content (Join-Path $root 'template.html') -Raw
-$out = $template.Replace('/*__ITEMS__*/[]', $json).Replace('/*__ERRORS__*/[]', $errJson).Replace('__UPDATED__', $stamp)
+$cfgJson = ((Get-Content (Join-Path $root 'feeds.json') -Raw) | ConvertFrom-Json | ConvertTo-Json -Depth 6 -Compress).Replace('</', '<\/')
+$out = $template.Replace('/*__CONFIG__*/{}', $cfgJson).Replace('/*__ITEMS__*/[]', $json).Replace('/*__ERRORS__*/[]', $errJson).Replace('__UPDATED__', $stamp)
 $outPath = if ([IO.Path]::IsPathRooted($OutFile)) { $OutFile } else { Join-Path $root $OutFile }
 New-Item -ItemType Directory -Force (Split-Path $outPath) | Out-Null
 Set-Content $outPath $out -Encoding UTF8

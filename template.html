@@ -35,6 +35,19 @@
   .articles .card { padding:12px 14px; }
   .empty { color:var(--mute); padding:40px 0; text-align:center; }
   .err { background:#7a2e2e22; border:1px solid #7a2e2e66; padding:8px 12px; border-radius:8px; font-size:.85rem; margin:8px 0; }
+  .editor h2 { margin-top:22px; }
+  .erow { display:grid; grid-template-columns:1.2fr 1fr 110px 2fr auto; gap:8px; margin-bottom:10px; align-items:center; }
+  .erow input, .erow select, .eset input, #out { font:inherit; font-size:.9rem; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); width:100%; min-width:0; }
+  .eact { display:flex; gap:4px; }
+  .eact button, .ebtns button, .ebtns a, .bar .back { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:6px 10px; cursor:pointer; font:inherit; font-size:.85rem; text-decoration:none; display:inline-block; }
+  .ebtns { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .ebtns .primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .ewarn { grid-column:1/-1; color:#b3402f; font-size:.8rem; display:none; }
+  .eset { display:flex; gap:16px; flex-wrap:wrap; color:var(--mute); font-size:.9rem; }
+  .eset label { display:flex; align-items:center; gap:6px; } .eset input { width:80px; }
+  .steps { color:var(--mute); font-size:.9rem; margin:6px 0 10px; padding-left:20px; }
+  #out { font-family:ui-monospace,Consolas,monospace; font-size:.8rem; white-space:pre; }
+  @media (max-width:760px) { .erow { grid-template-columns:1fr 1fr; } .erow input[data-f=target] { grid-column:1/-1; } .eact { justify-content:flex-end; } }
   #modal { position:fixed; inset:0; background:#000d; display:none; align-items:center; justify-content:center; z-index:10; }
   #modal.open { display:flex; }
   #player { width:min(960px,94vw); }
@@ -60,11 +73,12 @@
 <script>
 const ITEMS  = /*__ITEMS__*/[];
 const ERRORS = /*__ERRORS__*/[];
+const CONFIG = /*__CONFIG__*/{};
 const seenKey = 'feed-seen-v1';
 let seen;
 try { seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]')); } catch (e) { seen = new Set(); }
 const save = () => { try { localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch (e) {} };
-let group = 'All', hideSeen = false;
+let group = 'All', hideSeen = false, view = 'feed';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
@@ -89,10 +103,11 @@ function card(it) {
 }
 
 function render() {
+  if (view === 'edit') { renderEditor(); return; }
   const groups = ['All', ...new Set(ITEMS.map(i => i.group))];
   document.getElementById('bar').innerHTML =
     groups.map(g => `<button class="${g === group ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('') +
-    `<span class="sp"></span><label><input type="checkbox" id="hs" ${hideSeen ? 'checked' : ''}> hide watched/read</label>`;
+    `<span class="sp"></span><label><input type="checkbox" id="hs" ${hideSeen ? 'checked' : ''}> hide watched/read</label><button data-view="edit">Edit sources</button>`;
   const list = ITEMS.filter(i => (group === 'All' || i.group === group) && !(hideSeen && seen.has(i.id)));
   const vids = list.filter(i => i.kind === 'video'), arts = list.filter(i => i.kind === 'article');
   let html = ERRORS.map(e => `<div class="err">Couldn't load ${esc(e)}</div>`).join('');
@@ -101,6 +116,98 @@ function render() {
   if (!vids.length && !arts.length) html += `<div class="empty">Nothing new. That's fine. Go do something else.</div>`;
   document.getElementById('main').innerHTML = html;
 }
+
+/* ---------- Source editor ---------- */
+const draftKey = 'feed-draft-v1', CFG_BASE = JSON.stringify(CONFIG);
+let draft = null;
+function loadDraft() {
+  try { const d = JSON.parse(localStorage.getItem(draftKey) || 'null'); if (d && d.base === CFG_BASE) return d.data; } catch (e) {}
+  return { maxPerSource: CONFIG.maxPerSource || 8, maxAgeDays: CONFIG.maxAgeDays || 30,
+    rows: (CONFIG.sources || []).map(s => ({ name: s.name || '', group: s.group || '', type: s.type || 'rss', target: s.handle || s.channelId || s.url || '' })) };
+}
+function saveDraft() { try { localStorage.setItem(draftKey, JSON.stringify({ base: CFG_BASE, data: draft })); } catch (e) {} }
+function toSource(r) {
+  const o = { name: r.name.trim(), group: (r.group || '').trim() || 'General', type: r.type }, t = r.target.trim();
+  if (r.type === 'rss') { o.url = t; return o; }
+  let m;
+  if ((m = t.match(/youtube\.com\/(@[\w.\-]+)/i))) o.handle = m[1];
+  else if ((m = t.match(/youtube\.com\/channel\/(UC[\w-]{22})/i))) o.channelId = m[1];
+  else if (/^UC[\w-]{22}$/.test(t)) o.channelId = t;
+  else if (/^@[\w.\-]+$/.test(t)) o.handle = t;
+  else if (/^[\w.\-]+$/.test(t)) o.handle = '@' + t;
+  else o.url = t;
+  return o;
+}
+function problem(r) {
+  if (!r.name.trim()) return 'Needs a name.';
+  if (!r.target.trim()) return r.type === 'youtube' ? 'Needs a channel handle or URL.' : 'Needs a feed URL.';
+  const s = toSource(r);
+  if (r.type === 'rss' && !/^https?:\/\//i.test(s.url)) return 'Feed URL must start with http:// or https://';
+  if (r.type === 'youtube' && s.url && !/^https?:\/\/(www\.)?youtube\.com\//i.test(s.url)) return 'Use an @handle or a youtube.com channel link.';
+  return '';
+}
+function buildJson() {
+  const n = v => Math.max(1, parseInt(v, 10) || 1);
+  const src = draft.rows.map(toSource).map(s => '    ' + JSON.stringify(s).replace(/":/g, '": ').replace(/,"/g, ', "').replace(/^\{/, '{ ').replace(/\}$/, ' }'));
+  return `{\n  "maxPerSource": ${n(draft.maxPerSource)},\n  "maxAgeDays": ${n(draft.maxAgeDays)},\n  "sources": [\n${src.join(',\n')}\n  ]\n}\n`;
+}
+function ghEditUrl() {
+  const m = location.hostname.match(/^(.+)\.github\.io$/), repo = location.pathname.split('/')[1];
+  return m && repo ? `https://github.com/${m[1]}/${repo}/edit/main/feeds.json` : '';
+}
+function updateOut() {
+  draft.rows.forEach((r, i) => { const w = document.getElementById('warn' + i); if (w) { const p = problem(r); w.textContent = p; w.style.display = p ? 'block' : 'none'; } });
+  const out = document.getElementById('out'); if (out) out.value = buildJson();
+  const ok = !draft.rows.some(problem), c = document.getElementById('copy'); if (c) c.disabled = !ok;
+  saveDraft();
+}
+function renderEditor() {
+  draft = draft || loadDraft();
+  document.getElementById('bar').innerHTML = `<button class="back" data-view="feed">&larr; Back to feed</button>`;
+  const groups = [...new Set(draft.rows.map(r => r.group).filter(Boolean))];
+  const rows = draft.rows.map((r, i) => `<div class="erow">
+    <input data-i="${i}" data-f="name" value="${esc(r.name)}" placeholder="Name" aria-label="Name">
+    <input data-i="${i}" data-f="group" list="groups" value="${esc(r.group)}" placeholder="Group" aria-label="Group">
+    <select data-i="${i}" data-f="type" aria-label="Type"><option value="youtube"${r.type === 'youtube' ? ' selected' : ''}>YouTube</option><option value="rss"${r.type === 'rss' ? ' selected' : ''}>RSS</option></select>
+    <input data-i="${i}" data-f="target" value="${esc(r.target)}" placeholder="${r.type === 'youtube' ? '@handle or channel link' : 'https://example.com/feed.xml'}" aria-label="Handle or URL">
+    <span class="eact"><button data-mv="${i}" data-d="-1" title="Move up">&uarr;</button><button data-mv="${i}" data-d="1" title="Move down">&darr;</button><button data-del="${i}" title="Remove">&times;</button></span>
+    <div class="ewarn" id="warn${i}"></div></div>`).join('');
+  const gh = ghEditUrl();
+  document.getElementById('main').innerHTML = `<div class="editor">
+    <h2>Your sources</h2>
+    <datalist id="groups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+    ${rows || '<div class="empty">No sources yet. Add one below.</div>'}
+    <div class="ebtns"><button data-add="youtube">+ YouTube channel</button><button data-add="rss">+ RSS feed</button></div>
+    <div class="eset"><label>Items per source <input type="number" min="1" data-s="maxPerSource" value="${esc(draft.maxPerSource)}"></label><label>Show last <input type="number" min="1" data-s="maxAgeDays" value="${esc(draft.maxAgeDays)}"> days</label></div>
+    <h2>Save your changes</h2>
+    <ol class="steps"><li>Copy the settings below.</li><li>${gh ? 'Open feeds.json on GitHub, select everything, paste, and commit.' : 'Paste them over the contents of feeds.json in your repo and commit.'}</li><li>Your page rebuilds in about a minute. Reload it to see the new sources.</li></ol>
+    <div class="ebtns"><button class="primary" id="copy" data-copy>Copy settings</button>${gh ? `<a href="${esc(gh)}" target="_blank" rel="noopener noreferrer">Open feeds.json on GitHub &#8599;</a>` : ''}<button data-dl>Download feeds.json</button><button data-reset>Discard my edits</button></div>
+    <textarea id="out" readonly rows="12" aria-label="feeds.json contents"></textarea></div>`;
+  updateOut();
+}
+function copyText(t) {
+  const fallback = () => { const o = document.getElementById('out'); o.select(); document.execCommand('copy'); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).catch(fallback); else fallback();
+  const b = document.getElementById('copy'); if (b) { b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = 'Copy settings'; }, 1800); }
+}
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.f && t.dataset.f !== 'type') { draft.rows[+t.dataset.i][t.dataset.f] = t.value; updateOut(); }
+  else if (t.dataset.s) { draft[t.dataset.s] = t.value; updateOut(); }
+});
+document.addEventListener('change', e => { const t = e.target; if (t.dataset.f === 'type') { draft.rows[+t.dataset.i].type = t.value; renderEditor(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.view) { view = d.view; render(); return; }
+  if (view !== 'edit') return;
+  if (d.add) { draft.rows.push({ name: '', group: draft.rows.length ? draft.rows[draft.rows.length - 1].group : '', type: d.add, target: '' }); renderEditor(); }
+  else if (d.del !== undefined) { draft.rows.splice(+d.del, 1); renderEditor(); }
+  else if (d.mv !== undefined) { const i = +d.mv, j = i + +d.d; if (j >= 0 && j < draft.rows.length) { [draft.rows[i], draft.rows[j]] = [draft.rows[j], draft.rows[i]]; renderEditor(); } }
+  else if (d.copy !== undefined) copyText(buildJson());
+  else if (d.dl !== undefined) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buildJson()], { type: 'application/json' })); a.download = 'feeds.json'; a.click(); }
+  else if (d.reset !== undefined) { draft = null; try { localStorage.removeItem(draftKey); } catch (e) {} renderEditor(); }
+});
 
 const modal = document.getElementById('modal'), frame = document.getElementById('frame');
 function play(id) {
