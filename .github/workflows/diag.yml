@@ -9,23 +9,20 @@ jobs:
           [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
           $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PersonalFeedDashboard/1.0'
           $vid = 'hy_M_jNGFDM'
-          $tests = @(
-            @{ n='watch';        u="https://www.youtube.com/watch?v=$vid" },
-            @{ n='embed';        u="https://www.youtube.com/embed/$vid" },
-            @{ n='nocookie';     u="https://www.youtube-nocookie.com/embed/$vid" },
-            @{ n='mobile-watch'; u="https://m.youtube.com/watch?v=$vid" },
-            @{ n='shorts';       u="https://www.youtube.com/shorts/$vid" },
-            @{ n='feed';         u="https://www.youtube.com/feeds/videos.xml?channel_id=UCRBwLPbXGsI2cJe9W1zfSjQ" }
-          )
-          foreach ($t in $tests) {
-            $sw = [Diagnostics.Stopwatch]::StartNew()
+          function Probe($name, $url, $headers) {
             try {
-              $r = Invoke-WebRequest -Uri $t.u -UseBasicParsing -UserAgent $ua -TimeoutSec 15 -Headers @{ 'Accept-Language'='en-US' }
+              $r = Invoke-WebRequest -Uri $url -UseBasicParsing -UserAgent $ua -TimeoutSec 20 -Headers $headers
               $c = $r.Content
-              "{0,-13} status={1} len={2} lengthSeconds={3} approxMs={4} consent={5} canonical={6} t={7}ms" -f $t.n, $r.StatusCode, $c.Length,
-                ([regex]::Match($c,'"lengthSeconds":"(\d+)"').Groups[1].Value), ([regex]::Match($c,'"approxDurationMs":"(\d+)"').Groups[1].Value),
-                ($c -match 'consent\.youtube|before you continue'), ([regex]::Match($c,'<link rel="canonical" href="([^"]+)"').Groups[1].Value), $sw.ElapsedMilliseconds
-            } catch {
-              "{0,-13} FAILED {1} t={2}ms" -f $t.n, $_.Exception.Message, $sw.ElapsedMilliseconds
-            }
+              $marks = @('ytInitialPlayerResponse','playabilityStatus','LOGIN_REQUIRED','confirm you','lengthSeconds','length_seconds','"duration"','approxDurationMs','itemprop="duration"','ytInitialData','og:title') | ForEach-Object { "$_=" + ([regex]::Matches($c, [regex]::Escape($_))).Count }
+              "$name len=$($c.Length) :: " + ($marks -join ' ')
+              $ps = [regex]::Match($c, '"playabilityStatus":\{"status":"([A-Z_]+)"(?:,"reason":"([^"]{0,80})")?')
+              if ($ps.Success) { "$name playability=$($ps.Groups[1].Value) reason=$($ps.Groups[2].Value)" }
+              "$name title=" + [regex]::Match($c, '<title>([^<]{0,80})').Groups[1].Value
+              $d = [regex]::Match($c, '.{60}(?:approxDurationMs|lengthSeconds|length_seconds).{40}').Value
+              if ($d) { "$name snippet=$d" }
+            } catch { "$name FAILED $($_.Exception.Message)" }
           }
+          Probe 'watch-plain'  "https://www.youtube.com/watch?v=$vid" @{ 'Accept-Language'='en-US' }
+          Probe 'watch-cookie' "https://www.youtube.com/watch?v=$vid" @{ 'Accept-Language'='en-US'; 'Cookie'='SOCS=CAI; CONSENT=YES+cb' }
+          Probe 'embed'        "https://www.youtube.com/embed/$vid" @{ 'Accept-Language'='en-US' }
+          Probe 'embed-origin' "https://www.youtube.com/embed/$vid?origin=https://shazzbotz.github.io" @{ 'Accept-Language'='en-US'; 'Referer'='https://shazzbotz.github.io/my-feed/' }
