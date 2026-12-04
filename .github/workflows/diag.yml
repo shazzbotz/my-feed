@@ -1,0 +1,31 @@
+name: Diagnose duration sources (temporary)
+on: workflow_dispatch
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - shell: powershell
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PersonalFeedDashboard/1.0'
+          $vid = 'hy_M_jNGFDM'
+          $tests = @(
+            @{ n='watch';        u="https://www.youtube.com/watch?v=$vid" },
+            @{ n='embed';        u="https://www.youtube.com/embed/$vid" },
+            @{ n='nocookie';     u="https://www.youtube-nocookie.com/embed/$vid" },
+            @{ n='mobile-watch'; u="https://m.youtube.com/watch?v=$vid" },
+            @{ n='shorts';       u="https://www.youtube.com/shorts/$vid" },
+            @{ n='feed';         u="https://www.youtube.com/feeds/videos.xml?channel_id=UCRBwLPbXGsI2cJe9W1zfSjQ" }
+          )
+          foreach ($t in $tests) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            try {
+              $r = Invoke-WebRequest -Uri $t.u -UseBasicParsing -UserAgent $ua -TimeoutSec 15 -Headers @{ 'Accept-Language'='en-US' }
+              $c = $r.Content
+              "{0,-13} status={1} len={2} lengthSeconds={3} approxMs={4} consent={5} canonical={6} t={7}ms" -f $t.n, $r.StatusCode, $c.Length,
+                ([regex]::Match($c,'"lengthSeconds":"(\d+)"').Groups[1].Value), ([regex]::Match($c,'"approxDurationMs":"(\d+)"').Groups[1].Value),
+                ($c -match 'consent\.youtube|before you continue'), ([regex]::Match($c,'<link rel="canonical" href="([^"]+)"').Groups[1].Value), $sw.ElapsedMilliseconds
+            } catch {
+              "{0,-13} FAILED {1} t={2}ms" -f $t.n, $_.Exception.Message, $sw.ElapsedMilliseconds
+            }
+          }
