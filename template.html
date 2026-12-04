@@ -184,6 +184,61 @@ setInterval(() => {
   const sig = timeSig(); if (sig !== lastSig) { lastSig = sig; if (view !== 'edit') render(); }
 }, 15000);
 
+/* ---------- video lengths, measured in YOUR browser ----------
+   YouTube blocks cloud servers from reading video lengths, so any the build could not fill in are measured here with
+   YouTube's official embedded-player API (one hidden, paused player at a time), then remembered on this device. */
+const durKey = 'feed-dur-v1', measured = store.get(durKey, {}), failedMeasure = new Set();
+let measuring = false, renderTimer;
+const ruleHidden = it => it.shortsRule && it.duration && it.duration <= 60;   // "hide Shorts" when the build couldn't tell
+function applyDurations() {
+  ITEMS.concat(Object.values(later)).forEach(i => { if (i.kind === 'video' && !i.duration && measured[i.id]) i.duration = measured[i.id]; });
+}
+const renderSoon = () => { clearTimeout(renderTimer); renderTimer = setTimeout(() => { if (view !== 'edit') { lastSig = timeSig(); render(); } }, 300); };
+function loadYT() {
+  if (loadYT.p) return loadYT.p;
+  loadYT.p = new Promise(res => {
+    if (window.YT && YT.Player) return res(true);
+    const t = setTimeout(() => res(false), 10000);
+    window.onYouTubeIframeAPIReady = () => { clearTimeout(t); res(true); };
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { clearTimeout(t); res(false); };
+    document.head.appendChild(s);
+  });
+  return loadYT.p;
+}
+function measureOne(id) {
+  return new Promise(resolve => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-9999px;top:0;width:200px;height:120px;opacity:0;pointer-events:none';
+    const slot = document.createElement('div'); host.appendChild(slot); document.body.appendChild(host);
+    let done = false, p, poll;
+    const finish = d => { if (done) return; done = true; clearInterval(poll); clearTimeout(giveUp); try { p && p.destroy(); } catch (e) {} host.remove(); resolve(d || 0); };
+    const giveUp = setTimeout(() => finish(0), 9000);
+    try {
+      const vars = { controls: 0, playsinline: 1, rel: 0 };
+      if (/^https?:/.test(location.protocol)) vars.origin = location.origin;
+      p = new YT.Player(slot, { videoId: id, host: 'https://www.youtube-nocookie.com', playerVars: vars, events: {
+        onReady: () => { poll = setInterval(() => { let d = 0; try { d = p.getDuration(); } catch (e) {} if (d > 0) finish(Math.round(d)); }, 250); },
+        onError: () => finish(0) } });
+    } catch (e) { finish(0); }
+  });
+}
+async function measureMissing() {
+  if (measuring) return;
+  const seenIds = new Set();
+  const need = ITEMS.concat(Object.values(later)).filter(i => i.kind === 'video' && !i.duration && !measured[i.id] && !failedMeasure.has(i.id) && !seenIds.has(i.id) && seenIds.add(i.id)).slice(0, 14);
+  if (!need.length) return;
+  measuring = true;
+  if (await loadYT()) {
+    for (const it of need) {
+      const d = await measureOne(it.id);
+      if (d) { measured[it.id] = d; store.set(durKey, measured); applyDurations(); renderSoon(); } else failedMeasure.add(it.id);
+    }
+    saveLater();
+  }
+  measuring = false;
+}
+
 /* ---------- cards ---------- */
 function card(it, ctx) {
   const s = (seen.has(it.id) ? ' seen' : '') + (ignored.has(it.id) ? ' ign' : '');
@@ -215,7 +270,7 @@ function renderFeed() {
   document.getElementById('bar').innerHTML =
     groups.map(g => `<button class="${g === group ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('') +
     `<span class="sp"></span><label><input type="checkbox" id="hs" ${hideSeen ? 'checked' : ''}> hide watched/read</label><label><input type="checkbox" id="si" ${showIgnored ? 'checked' : ''}> show ignored (${ITEMS.filter(i => ignored.has(i.id)).length})</label><button data-view="later">&#128339; Watch later (${laterCount})</button><button data-view="edit">Edit sources</button>`;
-  const base = ITEMS.filter(i => (group === 'All' || i.group === group) && !later[i.id]);
+  const base = ITEMS.filter(i => (group === 'All' || i.group === group) && !later[i.id] && !ruleHidden(i));
   const tooLong = base.filter(i => !fits(i) && !ignored.has(i.id)).length;
   const inGroup = base.filter(fits);
   // Front section: the newest item you haven't seen or ignored, from EVERY source, so slow sources never get crowded out.
@@ -339,7 +394,7 @@ function renderEditor() {
     <h2>Settings for everything</h2>
     <div class="eset"><label>Items per source <input type="number" min="1" data-s="maxPerSource" value="${esc(draft.maxPerSource)}"></label><label>Show last <input type="number" min="1" data-s="maxAgeDays" value="${esc(draft.maxAgeDays)}"> days</label><label title="Each source always keeps at least this many items, even if older than the day limit">Always keep newest <input type="number" min="0" data-s="minPerSource" value="${esc(draft.minPerSource)}"> per source</label></div>
     <div class="eset"><label><input type="checkbox" data-s="hideShorts" ${draft.hideShorts ? 'checked' : ''}> Hide YouTube Shorts everywhere</label><label>Block everywhere <input type="text" data-s="block" value="${esc(draft.block)}" placeholder="word, /regex/"></label></div>
-    <div class="meta">Rules match titles (and summaries for articles), ignoring case. Separate words with commas. Wrap a pattern in /slashes/ for a regular expression. Shorts are detected by asking YouTube whether the video is a Short (falling back to a #shorts tag or a length of a minute or less).</div>
+    <div class="meta">Rules match titles (and summaries for articles), ignoring case. Separate words with commas. Wrap a pattern in /slashes/ for a regular expression. Shorts are caught by a #shorts tag in the title or a length of a minute or less (and exactly, when the page is built on a computer YouTube trusts).</div>
     <h2>Save your changes</h2>
     <ol class="steps"><li>Copy the settings below.</li><li>${gh ? 'Open feeds.json on GitHub, select everything, paste, and commit.' : 'Paste them over the contents of feeds.json in your repo and commit.'}</li><li>Your page rebuilds in about a minute. Reload it to see the new sources.</li></ol>
     <div class="ebtns"><button class="primary" id="copy" data-copy>Copy settings</button>${gh ? `<a href="${esc(gh)}" target="_blank" rel="noopener noreferrer">Open feeds.json on GitHub &#8599;</a>` : ''}<button data-dl>Download feeds.json</button><button data-reset>Discard my edits</button></div>
@@ -491,7 +546,9 @@ document.addEventListener('click', e => {
   else if (d.opml !== undefined) exportOpml();
   else if (d.reset !== undefined) { draft = null; store.del(draftKey); renderEditor(); }
 });
+applyDurations();
 render();
+setTimeout(measureMissing, 600);
 </script>
 </body>
 </html>

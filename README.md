@@ -28,7 +28,8 @@ It then rebuilds daily and whenever you change `feeds.json`. To change the time,
 
 ### Meant to stop (set a stop time)
 Tap **Set a stop time** at the top and pick a number of minutes, or a clock time. While it runs:
-- Videos that **could not finish before the stop time are hidden**, and more drop away as time passes. Each video shows its length. A video whose length couldn't be read stays visible, marked **?**.
+- Videos that **could not finish before the stop time are hidden**, and more drop away as time passes. Each video shows its length. A video whose length isn't known yet stays visible, marked **?**.
+- Lengths: YouTube won't let cloud servers (like GitHub's) read video lengths, so the page measures any missing ones **in your own browser** with YouTube's official embedded-player API (one hidden, paused player at a time, a few seconds on first visit) and remembers them on that device. If you build locally on your own PC, lengths are filled in by the build instead.
 - When a video ends, the player closes and **nothing else starts**. Nothing is queued.
 - At the stop time you get a calm **Time's up** screen.
 
@@ -41,7 +42,7 @@ This is self-discipline, not a lock: it runs in the page, so you can end it or r
 
 ### Filter rules
 Open **Edit sources**, then the gear on a source (or the settings below the list):
-- **Hide Shorts** per source or everywhere. Shorts are detected by asking YouTube, not by guessing from length.
+- **Hide Shorts** per source or everywhere. When the build can ask YouTube directly it is exact. On GitHub's servers YouTube refuses that question, so Shorts are caught by a `#shorts` tag in the title, or by a length of a minute or less once your browser has measured it. A Short of one to three minutes without the tag can slip through.
 - **Only keep** items containing certain words, or **block** items containing words. Words match titles (and summaries for articles) ignoring case, and `/regex/` works too.
 - Sources that go quiet, return nothing, or lose everything to your rules show a notice at the top of the page.
 

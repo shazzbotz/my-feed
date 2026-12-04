@@ -67,15 +67,31 @@ function Resolve-ChannelId($src) {
     return $m.Groups[1].Value
 }
 
+# Fetches a YouTube page for scraping. From some networks (notably cloud servers such as GitHub's) YouTube answers
+# "Sign in to confirm you're not a bot". We never try to get around that: after two such answers in a row we stop
+# asking for the rest of the run, and the page measures video lengths in the reader's own browser instead.
+$script:botWall = 0
+function Get-WatchHtml($url) {
+    if ($script:botWall -ge 2) { return $null }
+    try { $html = Get-Url $url } catch { $script:botWall++; return $null }
+    if ($html -match '"status":"LOGIN_REQUIRED"') {
+        $script:botWall++
+        if ($script:botWall -eq 2) { Write-Host '  note: YouTube is asking this network to sign in, so video lengths will be measured in the browser instead.' }
+        return $null
+    }
+    $script:botWall = 0
+    return $html
+}
+
 # Video length in seconds (YouTube feeds do not include it). Cached; $null when it cannot be read.
 function Get-Duration($vid) {
     if ($durs.ContainsKey($vid)) { return [int]$durs[$vid] }
     if (-not $wantDur) { return $null }
-    try {
-        $html = Get-Url "https://www.youtube.com/watch?v=$vid"
+    $html = Get-WatchHtml "https://www.youtube.com/watch?v=$vid"
+    if ($html) {
         $m = [regex]::Match($html, '"lengthSeconds":"(\d+)"')
         if ($m.Success) { $durs[$vid] = [int]$m.Groups[1].Value; return $durs[$vid] }
-    } catch {}
+    }
     return $null
 }
 
@@ -85,12 +101,12 @@ function Get-Duration($vid) {
 function Get-IsShort($vid) {
     $k = "s:$vid"
     if ($durs.ContainsKey($k)) { return [bool][int]$durs[$k] }
-    try {
-        $html = Get-Url "https://www.youtube.com/shorts/$vid"
+    $html = Get-WatchHtml "https://www.youtube.com/shorts/$vid"
+    if ($html) {
         $m = [regex]::Match($html, '<link rel="canonical" href="([^"]+)"')
         if ($m.Success -and $m.Groups[1].Value -match '/shorts/') { $durs[$k] = 1; return $true }
         if ($m.Success -and $m.Groups[1].Value -match '/watch')   { $durs[$k] = 0; return $false }
-    } catch {}
+    }
     return $null
 }
 
@@ -142,7 +158,7 @@ foreach ($src in $config.sources) {
                     kind = 'video'; source = $src.name; group = $src.group; title = $title
                     link = "https://www.youtube.com/watch?v=$vid"; id = $vid
                     thumb = "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
-                    date = $date.ToString('o'); summary = ''; duration = $null
+                    date = $date.ToString('o'); summary = ''; duration = $null; shortsRule = $false
                 }
             } else {
                 $link = ''
@@ -176,12 +192,16 @@ foreach ($src in $config.sources) {
             if ($c.kind -eq 'video') {
                 $c.duration = Get-Duration $c.id
                 if ($shorts) {
-                    $isShort = ($c.title -match '#shorts?\b')
+                    $isShort = ($c.title -match '#shorts?\b'); $unknown = $false
                     if (-not $isShort) {
                         $v = Get-IsShort $c.id
-                        $isShort = if ($null -ne $v) { $v } else { $null -ne $c.duration -and $c.duration -le 60 }
+                        if ($null -ne $v) { $isShort = $v }
+                        elseif ($null -ne $c.duration) { $isShort = ($c.duration -le 60) }
+                        else { $unknown = $true }
                     }
                     if ($isShort) { $ruled++; continue }
+                    # Could not tell here: the page applies the rule once it has measured the length (a minute or less).
+                    if ($unknown) { $c.shortsRule = $true }
                 }
             }
             $items.Add($c)
