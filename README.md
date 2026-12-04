@@ -30,7 +30,7 @@ It then rebuilds daily and whenever you change `feeds.json`. To change the time,
 - **Newest from each source** sits at the top: the newest item you haven't seen or ignored from *every* source, so a channel that posts rarely is never crowded out by one that posts daily.
 - Opening or playing an item marks it seen (it fades; tick *hide watched/read* to remove it). The **x** on a card ignores it for good; tick *show ignored* to review or restore (the arrow button) ignored items. A source you've fully caught up on is listed under "Caught up".
 - Seen and ignored state is stored in your browser only, so it is per device.
-- Each article has a **copy link** action, handy for pasting into tools such as a language-learning app's importer.
+- Every item has a **share** action. On a phone it opens the native share sheet, so you can send the link straight to another app, for example a language-learning app's importer (LingQ's mobile apps add themselves to the share sheet). On a desktop browser without sharing support it says **copy link** instead.
 
 ### Tips
 - `maxPerSource`, `maxAgeDays` and `minPerSource` in `feeds.json` control how much history appears. Every source always keeps its newest `minPerSource` items even if they are older than `maxAgeDays`.

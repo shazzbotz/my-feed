@@ -93,6 +93,7 @@ const saveIgn = () => { try { localStorage.setItem(ignKey, JSON.stringify([...ig
 let group = 'All', hideSeen = false, showIgnored = false, view = 'feed';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const shareLbl = navigator.share ? 'share' : 'copy link';
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
 function ago(iso) {
   const m = (Date.now() - new Date(iso)) / 60000;
@@ -111,10 +112,10 @@ function card(it) {
   if (it.kind === 'video') {
     return `<div class="card${s}">${x}<button class="thumb" style="background:center/cover url('${esc(it.thumb)}')" data-play="${esc(it.id)}" aria-label="Play ${esc(it.title)}"></button>
       <div class="body"><p class="title"><a href="#" data-play="${esc(it.id)}">${esc(it.title)}</a></p>
-      <div class="meta">${esc(it.source)} &middot; ${ago(it.date)}</div></div></div>`;
+      <div class="meta">${esc(it.source)} &middot; ${ago(it.date)} &middot; <a href="#" data-share="${esc(it.link)}" data-title="${esc(it.title)}">${shareLbl}</a></div></div></div>`;
   }
   return `<div class="card art${s}">${x}<p class="title"><a href="${esc(safeUrl(it.link))}" target="_blank" rel="noopener noreferrer" data-read="${esc(it.id)}">${esc(it.title)}</a></p>
-    <div class="meta">${esc(it.source)} &middot; ${ago(it.date)} &middot; <a href="#" data-copy-link="${esc(safeUrl(it.link))}">copy link</a></div>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`;
+    <div class="meta">${esc(it.source)} &middot; ${ago(it.date)} &middot; <a href="#" data-share="${esc(safeUrl(it.link))}" data-title="${esc(it.title)}">${shareLbl}</a></div>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`;
 }
 
 function render() {
@@ -252,8 +253,14 @@ function closePlayer() { modal.classList.remove('open'); frame.src = 'about:blan
 document.addEventListener('click', e => {
   const ig = e.target.closest('[data-ignore]');
   if (ig) { const id = ig.dataset.ignore; if (ignored.has(id)) ignored.delete(id); else ignored.add(id); saveIgn(); render(); return; }
-  const cl = e.target.closest('[data-copy-link]');
-  if (cl) { e.preventDefault(); const u = cl.dataset.copyLink; if (navigator.clipboard) navigator.clipboard.writeText(u).catch(() => {}); cl.textContent = 'copied'; return; }
+  const sh = e.target.closest('[data-share]');
+  if (sh) {
+    e.preventDefault(); const u = sh.dataset.share, t = sh.dataset.title || '';
+    // On a phone this opens the native share sheet, where apps like LingQ offer "import".
+    if (navigator.share) navigator.share({ title: t, url: u }).catch(() => {});
+    else { if (navigator.clipboard) navigator.clipboard.writeText(u).catch(() => {}); sh.textContent = 'copied'; }
+    return;
+  }
   const p = e.target.closest('[data-play]'); if (p) { e.preventDefault(); play(p.dataset.play); return; }
   const r = e.target.closest('[data-read]'); if (r) { seen.add(r.dataset.read); save(); setTimeout(render, 0); return; }
   const g = e.target.closest('[data-g]'); if (g) { group = g.dataset.g; render(); return; }
