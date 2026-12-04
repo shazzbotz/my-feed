@@ -1,0 +1,8 @@
+{
+  "maxPerSource": 8,
+  "maxAgeDays": 30,
+  "sources": [
+    { "name": "Just Have a Think", "group": "Climate & Future", "type": "youtube", "handle": "@JustHaveaThink" },
+    { "name": "Climate Town",      "group": "Climate & Future", "type": "youtube", "handle": "@ClimateTown" }
+  ]
+}

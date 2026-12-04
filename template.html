@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Feed</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fffdf9; --ink:#232323; --mute:#6f6b63; --line:#e2ded4; --accent:#3b6e5a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1c1a; --card:#242623; --ink:#e8e6e0; --mute:#9a978e; --line:#33362f; --accent:#7fb89f; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { max-width:1100px; margin:0 auto; padding:28px 20px 8px; }
+  h1 { margin:0; font-size:1.5rem; font-weight:600; }
+  .sub { color:var(--mute); font-size:.9rem; }
+  .bar { max-width:1100px; margin:0 auto; padding:12px 20px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .bar button { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:6px 14px; border-radius:999px; cursor:pointer; font:inherit; font-size:.9rem; }
+  .bar button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .bar .sp { flex:1; }
+  .bar label { color:var(--mute); font-size:.85rem; cursor:pointer; }
+  main { max-width:1100px; margin:0 auto; padding:8px 20px 60px; }
+  h2 { font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); margin:28px 0 10px; font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+  .card.seen { opacity:.45; }
+  .thumb { aspect-ratio:16/9; width:100%; object-fit:cover; background:var(--line); display:block; cursor:pointer; border:0; padding:0; }
+  .body { padding:10px 12px 12px; }
+  .title { font-weight:600; font-size:.95rem; line-height:1.3; margin:0 0 4px; }
+  .title a { color:inherit; text-decoration:none; }
+  .title a:hover { text-decoration:underline; }
+  .meta { color:var(--mute); font-size:.8rem; }
+  .sum { color:var(--mute); font-size:.85rem; margin-top:6px; }
+  .articles { display:flex; flex-direction:column; gap:10px; }
+  .articles .card { padding:12px 14px; }
+  .empty { color:var(--mute); padding:40px 0; text-align:center; }
+  .err { background:#7a2e2e22; border:1px solid #7a2e2e66; padding:8px 12px; border-radius:8px; font-size:.85rem; margin:8px 0; }
+  #modal { position:fixed; inset:0; background:#000d; display:none; align-items:center; justify-content:center; z-index:10; }
+  #modal.open { display:flex; }
+  #player { width:min(960px,94vw); }
+  #player .ratio { position:relative; aspect-ratio:16/9; }
+  #player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius:8px; }
+  #player .cap { color:#ddd; font-size:.9rem; margin-top:8px; display:flex; justify-content:space-between; gap:12px; }
+  #player button { background:none; border:1px solid #888; color:#ddd; border-radius:6px; padding:2px 10px; cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>My Feed</h1>
+  <div class="sub">Only sources you chose. Newest first. No ranking, no recommendations. Updated __UPDATED__.</div>
+</header>
+<div class="bar" id="bar"></div>
+<main id="main"></main>
+
+<div id="modal"><div id="player">
+  <div class="ratio"><iframe id="frame" allow="encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+  <div class="cap"><span id="cap"></span><span><button id="done">Done (Esc)</button></span></div>
+</div></div>
+
+<script>
+const ITEMS  = /*__ITEMS__*/[];
+const ERRORS = /*__ERRORS__*/[];
+const seenKey = 'feed-seen-v1';
+let seen;
+try { seen = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]')); } catch (e) { seen = new Set(); }
+const save = () => { try { localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch (e) {} };
+let group = 'All', hideSeen = false;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
+function ago(iso) {
+  const m = (Date.now() - new Date(iso)) / 60000;
+  if (m < 60) return Math.max(1, Math.round(m)) + 'm ago';
+  if (m < 1440) return Math.round(m / 60) + 'h ago';
+  const d = Math.round(m / 1440);
+  return d < 14 ? d + 'd ago' : new Date(iso).toLocaleDateString();
+}
+function mark(id) { seen.add(id); save(); render(); }
+
+function card(it) {
+  const s = seen.has(it.id) ? ' seen' : '';
+  if (it.kind === 'video') {
+    return `<div class="card${s}"><button class="thumb" style="background:center/cover url('${esc(it.thumb)}')" data-play="${esc(it.id)}" aria-label="Play ${esc(it.title)}"></button>
+      <div class="body"><p class="title"><a href="#" data-play="${esc(it.id)}">${esc(it.title)}</a></p>
+      <div class="meta">${esc(it.source)} &middot; ${ago(it.date)}</div></div></div>`;
+  }
+  return `<div class="card${s}"><p class="title"><a href="${esc(safeUrl(it.link))}" target="_blank" rel="noopener noreferrer" data-read="${esc(it.id)}">${esc(it.title)}</a></p>
+    <div class="meta">${esc(it.source)} &middot; ${ago(it.date)}</div>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`;
+}
+
+function render() {
+  const groups = ['All', ...new Set(ITEMS.map(i => i.group))];
+  document.getElementById('bar').innerHTML =
+    groups.map(g => `<button class="${g === group ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('') +
+    `<span class="sp"></span><label><input type="checkbox" id="hs" ${hideSeen ? 'checked' : ''}> hide watched/read</label>`;
+  const list = ITEMS.filter(i => (group === 'All' || i.group === group) && !(hideSeen && seen.has(i.id)));
+  const vids = list.filter(i => i.kind === 'video'), arts = list.filter(i => i.kind === 'article');
+  let html = ERRORS.map(e => `<div class="err">Couldn't load ${esc(e)}</div>`).join('');
+  if (vids.length) html += `<h2>Videos</h2><div class="grid">${vids.map(card).join('')}</div>`;
+  if (arts.length) html += `<h2>Reading</h2><div class="articles">${arts.map(card).join('')}</div>`;
+  if (!vids.length && !arts.length) html += `<div class="empty">Nothing new. That's fine. Go do something else.</div>`;
+  document.getElementById('main').innerHTML = html;
+}
+
+const modal = document.getElementById('modal'), frame = document.getElementById('frame');
+function play(id) {
+  const it = ITEMS.find(i => i.id === id); if (!it) return;
+  // youtube-nocookie + rel=0: no tracking cookies, end-screen suggestions limited to the same channel.
+  frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0&autoplay=1&playsinline=1`;
+  document.getElementById('cap').textContent = it.source + ' — ' + it.title;
+  modal.classList.add('open'); mark(id);
+}
+function closePlayer() { modal.classList.remove('open'); frame.src = 'about:blank'; }
+
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-play]'); if (p) { e.preventDefault(); play(p.dataset.play); return; }
+  const r = e.target.closest('[data-read]'); if (r) { seen.add(r.dataset.read); save(); setTimeout(render, 0); return; }
+  const g = e.target.closest('[data-g]'); if (g) { group = g.dataset.g; render(); return; }
+  if (e.target === modal || e.target.id === 'done') closePlayer();
+});
+document.addEventListener('change', e => { if (e.target.id === 'hs') { hideSeen = e.target.checked; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePlayer(); });
+render();
+</script>
+</body>
+</html>
